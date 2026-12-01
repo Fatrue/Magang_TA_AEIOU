@@ -1,3 +1,5 @@
+import { env } from "../env.js";
+
 // Seluruh nama topik berkumpul di sini. MQTT tidak pernah mengeluh kalau
 // Anda berlangganan ke topik yang salah ketik — ia hanya diam selamanya.
 // Satu tempat berarti satu tempat untuk memperbaikinya.
@@ -34,4 +36,10 @@ export const OUT = {
   setSchedule: `${ROOT}/control/schedule/set`,
 } as const;
 
-export const SUBSCRIPTIONS = Object.values(IN);
+export const CONTROLLER = {
+  sensor: "irigasi/brmp01/sensor",
+  status: "irigasi/brmp01/status",
+  lwt: "irigasi/brmp01/lwt",
+} as const;
+
+export const SUBSCRIPTIONS = Object.values(env.MQTT_PROFILE === "controller-v2" ? CONTROLLER : IN);

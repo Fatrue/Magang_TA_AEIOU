@@ -13,7 +13,7 @@ const menuItems: { to: string; title: string; detail: string; icon: IconName; to
 export function MorePage() {
   const { user, logout } = useAuth();
   const { status } = useIrrigation();
-  const healthy = status.online && !status.lastError;
+  const healthy = status.online;
 
   return (
     <main className="page more-page">

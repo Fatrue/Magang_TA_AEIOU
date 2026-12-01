@@ -46,6 +46,15 @@ export interface QueueItem {
 }
 
 export interface SystemStatus {
+  // Tersedia saat backend menggunakan telemetri JSON dari Main Controller.
+  controller?: {
+    firmware: string | null;
+    loraOk: boolean | null;
+    sensorFresh: boolean | null;
+    loraRssi: number | null;
+    emergencyStop: boolean | null;
+    queue: number[];
+  };
   online: boolean; // main controller terhubung ke broker
   mode: SystemMode;
   active: ActiveWatering | null;

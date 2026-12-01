@@ -48,6 +48,14 @@ export interface QueueItem {
 }
 
 export interface SystemStatus {
+  controller?: {
+    firmware: string | null;
+    loraOk: boolean | null;
+    sensorFresh: boolean | null;
+    loraRssi: number | null;
+    emergencyStop: boolean | null;
+    queue: number[];
+  };
   online: boolean;
   mode: SystemMode;
   active: ActiveWatering | null;

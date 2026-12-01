@@ -14,10 +14,18 @@ export function SystemPage() {
 
       <section className="card">
         <div className="row"><span>Controller</span><strong><em className={`pill ${status.online ? "ok" : "bad"}`}>{status.online ? "Online" : "Offline"}</em></strong></div>
-        <div className="row"><span>Mode</span><strong>{modeLabel(status.mode)}</strong></div>
-        <div className="row"><span>Uptime</span><strong>{formatUptime(status.uptimeSec)}</strong></div>
-        <div className="row"><span>Sinyal WiFi</span><strong>{status.wifiRssi === null ? "—" : `${status.wifiRssi} dBm`}</strong></div>
-        <div className="row"><span>Antrean</span><strong>{status.queue.length} perintah</strong></div>
+        <div className="row"><span>Mode</span><strong>{status.controller && !status.controller.firmware ? "—" : modeLabel(status.mode)}</strong></div>
+        {status.controller ? <>
+          <div className="row"><span>Firmware</span><strong>{status.controller.firmware ?? "—"}</strong></div>
+          <div className="row"><span>Baterai panel utama</span><strong>{status.batteryVolt == null ? "—" : `${status.batteryVolt.toFixed(2)} V`}</strong></div>
+          <div className="row"><span>Radio LoRa</span><strong>{status.controller.loraOk === null ? "—" : status.controller.loraOk ? "Siap" : "Gangguan"}</strong></div>
+          <div className="row"><span>Sinyal LoRa</span><strong>{status.controller.loraRssi == null ? "—" : `${status.controller.loraRssi} dBm`}</strong></div>
+          <div className="row"><span>Antrean perangkat</span><strong>{status.online ? status.controller.queue.length : "—"}</strong></div>
+        </> : <>
+          <div className="row"><span>Uptime</span><strong>{formatUptime(status.uptimeSec)}</strong></div>
+          <div className="row"><span>Sinyal WiFi</span><strong>{status.wifiRssi === null ? "—" : `${status.wifiRssi} dBm`}</strong></div>
+          <div className="row"><span>Antrean</span><strong>{status.queue.length} perintah</strong></div>
+        </>}
       </section>
 
       <section>

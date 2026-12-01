@@ -1,7 +1,8 @@
 import { Router } from "express";
 import { z } from "zod";
 import { requireAdmin, requireAuth } from "../auth/guard.js";
-import { badRequest } from "../lib/HttpError.js";
+import { badRequest, conflict } from "../lib/HttpError.js";
+import { env } from "../env.js";
 import { MAX_WATERING_MIN, MIN_WATERING_MIN, ZONE_COUNT, validManualDuration } from "../contract.js";
 import { saveSchedule } from "../services/schedule.service.js";
 import { cancelAllQueued, cancelQueued, setMode, startWatering, stopWatering } from "../services/watering.service.js";
@@ -10,6 +11,12 @@ import { broadcastStatus } from "../realtime/socket.js";
 
 export const writeRouter = Router();
 writeRouter.use(requireAuth, requireAdmin);
+writeRouter.use((_req, _res, next) => {
+  if (env.MQTT_PROFILE === "controller-v2") {
+    throw conflict("Koneksi Main Controller ini digunakan untuk membaca telemetri.");
+  }
+  next();
+});
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 

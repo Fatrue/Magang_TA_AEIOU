@@ -9,6 +9,7 @@ import { updateDeviceStatus } from "../services/status.service.js";
 import { dispatchNextQueued, wasStopRequested, withWateringLock } from "../services/watering.service.js";
 import { broadcastSensors, broadcastStatus } from "../realtime/socket.js";
 import { IN } from "./topics.js";
+import { controllerOffline, controllerTimedOut, receiveControllerPacket } from "./controller-telemetry.js";
 
 // Nilai sensor datang satu per satu di topik masing-masing. Ditampung di
 // sini, lalu ditulis sebagai satu baris secara berkala. Menulis satu baris
@@ -119,7 +120,13 @@ async function closeWatering(): Promise<void> {
   );
 }
 
-export async function handleMessage(topic: string, payload: string): Promise<void> {
+export async function handleMessage(topic: string, payload: string, retained = false): Promise<void> {
+  if (env.MQTT_PROFILE === "controller-v2") {
+    const update = await receiveControllerPacket(topic, payload.trim(), retained);
+    if (update === "sensor") broadcastSensors();
+    if (update) broadcastStatus();
+    return;
+  }
   lastMessageAt = Date.now();
   const text = payload.trim();
 
@@ -194,7 +201,14 @@ export async function handleMessage(topic: string, payload: string): Promise<voi
  * Tanpa ini, dashboard akan terus menampilkan "Sistem Online" padahal
  * kabelnya sudah dicabut sejak kemarin.
  */
+export function onBrokerDisconnect(): void {
+  if (env.MQTT_PROFILE === "controller-v2" && controllerOffline()) broadcastStatus();
+}
+
 export function startOfflineWatcher(): NodeJS.Timeout {
+  if (env.MQTT_PROFILE === "controller-v2") {
+    return setInterval(() => { if (controllerTimedOut()) broadcastStatus(); }, 10_000);
+  }
   return setInterval(() => {
     void (async () => {
       if (lastMessageAt === 0) return;

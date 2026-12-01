@@ -46,7 +46,8 @@ export function IrrigationProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   // Sensor mengirim tiap 5 menit (PRD 12.1). Ambang 15 menit agar 1 paket LoRa yang telat tidak memicu alarm palsu.
-  const sensorStale = sensors ? now - Date.parse(sensors.receivedAt) > 15 * 60_000 : false;
+  const sensorStale = Boolean(status?.controller && (!status.online || status.controller.sensorFresh === false || status.controller.loraOk === false)) ||
+    (sensors ? now - Date.parse(sensors.receivedAt) > 15 * 60_000 : false);
 
   const remainingSec = status?.active
     ? Math.max(0, status.active.durationSec - Math.max(0, Math.floor((now - Date.parse(status.active.startedAt)) / 1000)))

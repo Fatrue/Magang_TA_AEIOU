@@ -1,10 +1,13 @@
 import type { RowDataPacket } from "mysql2";
 import { pool } from "../db.js";
+import { env } from "../env.js";
+import { controllerStatus } from "../mqtt/controller-telemetry.js";
 import { commandDurationSecSql } from "../lib/command-duration.js";
 import type { ActiveWatering, QueueItem, SystemMode, SystemStatus, WateringSource } from "../contract.js";
 import { num, toHhMm, toIso } from "../lib/time.js";
 
 export async function getSystemStatus(): Promise<SystemStatus> {
+  if (env.MQTT_PROFILE === "controller-v2") return controllerStatus();
   const [statusRows] = await pool.execute<RowDataPacket[]>(
     `SELECT online, mode, next_schedule, uptime_sec, wifi_rssi, last_error
        FROM system_status WHERE id = 1`,

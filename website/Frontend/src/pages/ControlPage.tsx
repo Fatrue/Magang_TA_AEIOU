@@ -52,6 +52,20 @@ export function ControlPage() {
     }
   };
 
+  if (status.controller) {
+    const { queue, emergencyStop } = status.controller;
+    return (
+      <main className="page control-page">
+        <div className="page-title"><h2>Penyiraman</h2><p>Pengoperasian manual untuk firmware ini tersedia melalui tombol pada panel utama.</p></div>
+        <section className="card">
+          <div className="row"><span>Jalur aktif</span><strong>{!status.online ? "Offline" : active ? zoneLabel(active.zone) : emergencyStop ? "Dihentikan" : "Tidak ada"}</strong></div>
+          {active && <div className="row"><span>Sisa penyiraman</span><strong>{formatRemaining(remainingSec)}</strong></div>}
+          <div className="row"><span>Antrean perangkat</span><strong>{queue.length ? queue.map(zoneLabel).join(", ") : "—"}</strong></div>
+        </section>
+      </main>
+    );
+  }
+
   return (
     <main className="page control-page">
       <div className="page-title"><h2>Kontrol Penyiraman</h2><p>Pilih jalur dan durasi untuk menyiram secara manual.</p></div>

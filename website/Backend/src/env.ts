@@ -14,6 +14,8 @@ const schema = z.object({
   JWT_EXPIRES_IN: z.string().default("12h"),
 
   MQTT_URL: z.string().min(1),
+  MQTT_PROFILE: z.enum(["legacy", "controller-v2"]).default("legacy"),
+  MQTT_CA_FILE: z.string().optional(),
   MQTT_USERNAME: z.string().optional(),
   MQTT_PASSWORD: z.string().optional(),
 

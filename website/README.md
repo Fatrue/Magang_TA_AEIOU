@@ -2,7 +2,21 @@
 
 Frontend React/TypeScript dan backend Node.js/Express untuk pemantauan sensor serta kontrol penyiraman melalui MQTT. Database menggunakan MySQL.
 
-## Kontrol penyiraman
+## Main Controller 2.6.2-uji (dua katup)
+
+Di `Backend/.env`, atur `MQTT_PROFILE=controller-v2` dan `MQTT_URL=mqtts://<alamat-broker>:8883`. Isi `MQTT_USERNAME` dan `MQTT_PASSWORD` dengan akun yang memiliki akses baca. Jika broker menggunakan CA privat, simpan sertifikat sebagai `Backend/mqtt-ca.local.pem` dan atur `MQTT_CA_FILE=mqtt-ca.local.pem`. Komputer yang menjalankan backend harus dapat menjangkau broker. Gunakan `VITE_API_MODE=http` di `Frontend/.env.local`, lalu mulai ulang aplikasi setelah konfigurasi berubah.
+
+| Topik MQTT | Informasi di website |
+| --- | --- |
+| `irigasi/brmp01/sensor` | Kelembapan tanah, suhu tanah, suhu udara, dan kelembapan udara. Firmware mengirim paket setiap 60 detik. |
+| `irigasi/brmp01/status` | Mode, katup aktif V01 atau V02, sisa durasi, antrean, tegangan baterai panel utama, dan kondisi sambungan LoRa. Firmware mengirim status setiap 30 detik dan saat katup berubah. |
+| `irigasi/brmp01/lwt` | Status koneksi Main Controller ke broker. Dashboard menunggu pesan langsung sebelum menampilkan Online. |
+
+Halaman Kontrol pada profil ini menampilkan aktivitas katup. Petugas menjalankan penyiraman manual melalui panel fisik. Backend menyimpan pembacaan sensor di tabel `sensor_readings` yang sudah ada. Saat controller melaporkan data LoRa kedaluwarsa, grafik mempertahankan waktu pembacaan terakhir.
+
+## Kontrol penyiraman dengan profil `legacy`
+
+Gunakan `MQTT_PROFILE=legacy` untuk firmware dengan protokol kontrol 13 jalur yang dijelaskan di bagian ini.
 
 - Pilih satu jalur V01–V13 atau Semua Jalur untuk penyiraman berurutan.
 - Saat penyiraman berjalan, satu jalur lain dapat ditambahkan ke antrean. Semua Jalur dimulai saat tidak ada siklus aktif atau perintah yang masih menunggu.
@@ -48,7 +62,7 @@ npm.cmd run dev -- --host 127.0.0.1 --port 5188 --strictPort
 
 Buka http://127.0.0.1:5188/. Proxy /api dan /socket.io mengarah ke backend http://127.0.0.1:3001. Jika alamat/port diubah, sesuaikan CORS_ORIGIN dan variabel proses VITE_BACKEND_URL.
 
-## Durasi dan database
+## Durasi dan database untuk profil `legacy`
 
 POST /api/watering menerima durationMin serta zone opsional:
 
@@ -60,7 +74,7 @@ Permintaan tersebut memilih V12 selama 30 detik. Tanpa zone, seluruh V01–V13 m
 
 Durasi perintah baru disimpan sebagai detik bulat pada control_commands.payload.durationSec. Data lama tetap dibaca melalui duration_min. Karena payload sudah tersedia pada skema awal, migrasi 03_manual_duration.sql bersifat opsional; migrasi tersebut hanya memperluas kolom duration_min menjadi DECIMAL(10,6).
 
-## Kontrak perangkat
+## Kontrak perangkat untuk profil `legacy`
 
 Antrean backend menunggu laporan valve aktif dan penutupan dari controller. Firmware perlu melaporkan system/active_valve dengan nomor jalur aktif dan nilai 0 setelah valve menutup. Durasi pada topik control/command/duration menggunakan menit dan dapat berupa pecahan, misalnya 0.5 untuk 30 detik. Firmware harus membacanya sebagai angka pecahan.
 
@@ -72,7 +86,7 @@ Dari folder Backend:
 
 ```powershell
 npm.cmd run build
-node --experimental-test-module-mocks --test tests/manual-duration.test.mjs tests/mode-change.test.mjs tests/watering-target.test.mjs
+node --experimental-test-module-mocks --test tests/*.test.mjs
 ```
 
 Dari folder Frontend:

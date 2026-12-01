@@ -14,7 +14,7 @@ import { readRouter } from "./routes/read.routes.js";
 import { writeRouter } from "./routes/write.routes.js";
 import { initSocket } from "./realtime/socket.js";
 import { connectMqtt } from "./mqtt/client.js";
-import { handleMessage, startOfflineWatcher } from "./mqtt/inbound.js";
+import { handleMessage, onBrokerDisconnect, startOfflineWatcher } from "./mqtt/inbound.js";
 import { SUBSCRIPTIONS } from "./mqtt/topics.js";
 
 const app = express();
@@ -76,7 +76,7 @@ async function main(): Promise<void> {
   const httpServer = createServer(app);
   initSocket(httpServer);
 
-  connectMqtt(handleMessage, SUBSCRIPTIONS);
+  connectMqtt(handleMessage, SUBSCRIPTIONS, onBrokerDisconnect);
   const watcher = startOfflineWatcher();
 
   httpServer.listen(env.PORT, () => {

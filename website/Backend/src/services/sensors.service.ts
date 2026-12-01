@@ -1,5 +1,6 @@
 import type { RowDataPacket } from "mysql2";
 import { pool } from "../db.js";
+import { env } from "../env.js";
 import type { SensorPoint, SensorReading } from "../contract.js";
 import { num, toIso } from "../lib/time.js";
 
@@ -7,6 +8,7 @@ export async function getLatestSensors(): Promise<SensorReading> {
   const [rows] = await pool.execute<RowDataPacket[]>(
     `SELECT soil_moisture, soil_temp, air_temp, air_humidity, ph, ec, received_at
        FROM sensor_readings
+      ${env.MQTT_PROFILE === "controller-v2" ? "WHERE node_id = 'brmp01'" : ""}
       ORDER BY received_at DESC
       LIMIT 1`,
   );
@@ -44,7 +46,8 @@ export async function getSensorSeries(hours: number): Promise<SensorPoint[]> {
             AVG(air_temp)      AS air_temp,
             AVG(air_humidity)  AS air_humidity
        FROM sensor_readings
-      WHERE received_at >= NOW() - INTERVAL ? HOUR
+      WHERE received_at >= ${env.MQTT_PROFILE === "controller-v2" ? "UTC_TIMESTAMP()" : "NOW()"} - INTERVAL ? HOUR
+        ${env.MQTT_PROFILE === "controller-v2" ? "AND node_id = 'brmp01'" : ""}
       GROUP BY FLOOR(UNIX_TIMESTAMP(received_at) / 600)
       ORDER BY at`,
     [safeHours],

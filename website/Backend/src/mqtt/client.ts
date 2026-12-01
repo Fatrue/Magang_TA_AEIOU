@@ -1,4 +1,5 @@
 import mqtt, { type MqttClient } from "mqtt";
+import { readFileSync } from "node:fs";
 import { env } from "../env.js";
 import { logger } from "../lib/logger.js";
 import { conflict } from "../lib/HttpError.js";
@@ -10,8 +11,13 @@ export function getMqtt(): MqttClient {
   return client;
 }
 
-export function connectMqtt(onMessage: (topic: string, payload: string) => Promise<void>, topics: readonly string[]): MqttClient {
+export function connectMqtt(
+  onMessage: (topic: string, payload: string, retained: boolean) => Promise<void>,
+  topics: readonly string[],
+  onDisconnect?: () => void,
+): MqttClient {
   client = mqtt.connect(env.MQTT_URL, {
+    ...(env.MQTT_CA_FILE ? { ca: readFileSync(env.MQTT_CA_FILE) } : {}),
     username: env.MQTT_USERNAME,
     password: env.MQTT_PASSWORD,
     reconnectPeriod: 3000,
@@ -26,12 +32,16 @@ export function connectMqtt(onMessage: (topic: string, payload: string) => Promi
   });
 
   let inbound: Promise<void> = Promise.resolve();
-  client.on("message", (topic, payload) => {
+  client.on("message", (topic, payload, packet) => {
     // Menjaga urutan ON/OFF saat handler melakukan query basis data.
-    inbound = inbound.then(() => onMessage(topic, payload.toString("utf8")))
+    inbound = inbound.then(() => onMessage(topic, payload.toString("utf8"), packet.retain))
       .catch((err) => { logger.error({ err, topic }, "gagal memproses pesan MQTT"); });
   });
 
+  client.on("close", () => {
+    // Terapkan putus koneksi setelah pesan yang diterima sebelumnya selesai diproses.
+    if (onDisconnect) inbound = inbound.then(onDisconnect).catch(err => logger.error({ err }, "gagal memperbarui koneksi"));
+  });
   client.on("error", (err) => logger.error({ err }, "kesalahan MQTT"));
   client.on("reconnect", () => logger.warn("MQTT mencoba terhubung ulang"));
 
