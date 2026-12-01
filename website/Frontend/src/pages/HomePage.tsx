@@ -73,7 +73,7 @@ export function HomePage() {
           <div className="zone-grid">
             {ZONES.map((n) => {
               const st = active?.zone === n ? "active" : status.queue.some((q) => q.zone === n) ? "waiting" : "idle";
-              const idleLabel = status.controller && n > status.controller.valveCount ? "Belum terpasang" : online ? "Siap" : "—";
+              const idleLabel = online && (!status.controller || n <= status.controller.valveCount) ? "Siap" : "—";
               return <div className={`zone-tile ${st}`} key={n}><span>{zoneLabel(n)}</span><small>{st === "active" ? "Aktif" : st === "waiting" ? "Menunggu" : idleLabel}</small></div>;
             })}
           </div>
