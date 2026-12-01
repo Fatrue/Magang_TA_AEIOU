@@ -2,7 +2,10 @@ import { randomUUID } from "node:crypto";
 import type { ResultSetHeader, RowDataPacket } from "mysql2";
 import { pool } from "../db.js";
 import { validManualDuration, ZONE_COUNT, type ControlMode } from "../contract.js";
-import { badRequest, conflict } from "../lib/HttpError.js";
+import { badRequest, conflict, ControllerRefused } from "../lib/HttpError.js";
+import { env } from "../env.js";
+import { controllerStatus } from "../mqtt/controller-telemetry.js";
+import { startScope } from "./command-profile.js";
 import { commandDurationColumns, commandDurationSecSql } from "../lib/command-duration.js";
 import { publishMode, publishStart, publishStop } from "../mqtt/outbound.js";
 
@@ -49,6 +52,11 @@ async function recordCommand(fields: {
 
 /** Perangkat harus daring dan tidak dalam keadaan ERROR. */
 async function assertDeviceReady(): Promise<void> {
+  if (env.MQTT_PROFILE === "controller-v2") {
+    const s = controllerStatus();
+    if (!s.online || !s.controller?.firmware) throw conflict("Menunggu status terbaru dari Main Controller.");
+    return;
+  }
   const [rows] = await pool.execute<RowDataPacket[]>(
     `SELECT online, mode FROM system_status WHERE id = 1`,
   );
@@ -60,16 +68,21 @@ async function assertDeviceReady(): Promise<void> {
 // Pemanggil wajib memegang withWateringLock. Hanya satu pesan mulai boleh
 // menunggu pengakuan controller; pesan idle berulang tidak melewati kunci ini.
 export async function dispatchNextQueued(): Promise<void> {
-  const [status] = await pool.execute<RowDataPacket[]>(`SELECT online, mode FROM system_status WHERE id = 1`);
-  if (!status[0]?.online || status[0]?.mode === "error") return;
+  if (env.MQTT_PROFILE === "controller-v2") {
+    const s = controllerStatus();
+    if (!s.online || !s.controller?.firmware || s.mode !== "manual" || s.active || s.controller.queue.length) return;
+  } else {
+    const [status] = await pool.execute<RowDataPacket[]>(`SELECT online, mode FROM system_status WHERE id = 1`);
+    if (!status[0]?.online || status[0]?.mode === "error") return;
+  }
   const [active] = await pool.execute<RowDataPacket[]>(`SELECT id FROM watering_events WHERE result = 'berjalan' LIMIT 1`);
   const [pending] = await pool.execute<RowDataPacket[]>(
-    `SELECT id FROM control_commands WHERE type = 'start' AND outcome IN ('sent','running') LIMIT 1`,
+    `SELECT id FROM control_commands WHERE type = 'start' AND outcome IN ('sent','running') ${startScope} LIMIT 1`,
   );
   if (active.length || pending.length) return;
   const [next] = await pool.execute<RowDataPacket[]>(
     `SELECT id, zone_id, ${commandDurationSecSql} AS duration_sec FROM control_commands
-      WHERE type = 'start' AND outcome = 'queued' ORDER BY created_at, id LIMIT 1`,
+      WHERE type = 'start' AND outcome = 'queued' ${startScope} ORDER BY created_at, id LIMIT 1`,
   );
   const command = next[0];
   if (!command) return;
@@ -78,6 +91,13 @@ export async function dispatchNextQueued(): Promise<void> {
   try {
     await publishStart(Number(command.zone_id), Number(command.duration_sec) / 60);
   } catch (err) {
+    if (err instanceof ControllerRefused) {
+      await pool.execute(`UPDATE control_commands SET outcome = 'rejected', reject_reason = ? WHERE id = ?`,
+        [err.message, command.id]);
+      // Sisa batch tidak boleh dimulai sendiri sesudah jalur pertama ditolak.
+      await pool.execute(`UPDATE control_commands SET outcome = 'cancelled' WHERE type = 'start' AND outcome = 'queued' ${startScope}`);
+      throw err;
+    }
     // Jangan kirim ulang otomatis: valve mungkin sudah menerima pesan
     // meski pengakuannya hilang. Stop eksplisit diperlukan sebelum siklus baru.
     await pool.execute(`UPDATE control_commands SET reject_reason = ? WHERE id = ?`,
@@ -112,6 +132,17 @@ export async function startWatering(
 
   await withWateringLock(async () => {
     await assertDeviceReady();
+    const hardware = env.MQTT_PROFILE === "controller-v2" ? controllerStatus() : null;
+    const valveCount = hardware?.controller?.valveCount ?? ZONE_COUNT;
+    if (selectedZone !== undefined && selectedZone > valveCount) {
+      throw conflict(`Jalur V${String(selectedZone).padStart(2, "0")} belum tersedia pada firmware ${valveCount} katup ini.`);
+    }
+    if (hardware && hardware.mode !== "manual") {
+      throw conflict("Untuk menyiram dari website, pilih mode Manual pada panel.");
+    }
+    if (selectedZone === undefined && (hardware?.active || hardware?.controller?.queue.length)) {
+      throw conflict("Selesaikan atau hentikan penyiraman sebelum memulai Semua Jalur.");
+    }
     const conn = await pool.getConnection();
     try {
       await conn.beginTransaction();
@@ -123,7 +154,7 @@ export async function startWatering(
         );
         const [pendingRows] = await conn.execute<RowDataPacket[]>(
           `SELECT id FROM control_commands WHERE type = 'start'
-           AND outcome IN ('queued','sent','running') LIMIT 1 FOR UPDATE`,
+           AND outcome IN ('queued','sent','running') ${startScope} LIMIT 1 FOR UPDATE`,
         );
         if (activeRows.length || pendingRows.length) {
           throw conflict("Selesaikan atau hentikan penyiraman sebelum memulai Semua Jalur.");
@@ -131,13 +162,14 @@ export async function startWatering(
       }
 
       const firstZone = selectedZone ?? 1;
-      const lastZone = selectedZone ?? ZONE_COUNT;
+      const lastZone = selectedZone ?? valveCount;
       const duration = commandDurationColumns(durationMin);
+      const payload = hardware ? JSON.stringify({ durationSec: Math.round(durationMin * 60), controller: "brmp01" }) : duration.payload;
       for (let zone = firstZone; zone <= lastZone; zone++) {
         await conn.execute(
           `INSERT INTO control_commands (user_id, type, zone_id, duration_min, queue_id, outcome, payload)
            VALUES (?, 'start', ?, ?, ?, 'queued', ?)`,
-          [userId, zone, duration.minutes, randomUUID(), duration.payload],
+          [userId, zone, duration.minutes, randomUUID(), payload],
         );
       }
       await conn.commit();
@@ -160,7 +192,7 @@ export async function stopWatering(userId: number): Promise<void> {
     await conn.beginTransaction();
     await conn.execute(
       `UPDATE control_commands SET outcome = 'cancelled'
-        WHERE type = 'start' AND outcome IN ('queued','sent')`,
+        WHERE type = 'start' AND outcome IN ('queued','sent') ${startScope}`,
     );
     await conn.execute(
       `INSERT INTO control_commands (user_id, type, outcome) VALUES (?, 'stop', 'sent')`,
@@ -182,7 +214,7 @@ export async function cancelQueued(userId: number, queueId: string): Promise<voi
   await withWateringLock(async () => {
   const [res] = await pool.execute<ResultSetHeader>(
     `UPDATE control_commands SET outcome = 'cancelled'
-      WHERE queue_id = ? AND type = 'start' AND outcome = 'queued'`,
+      WHERE queue_id = ? AND type = 'start' AND outcome = 'queued' ${startScope}`,
     [queueId],
   );
   // 409, bukan 404: perintahnya memang pernah ada, hanya keadaannya berubah.
@@ -196,7 +228,7 @@ export async function cancelQueued(userId: number, queueId: string): Promise<voi
 
 export async function cancelAllQueued(userId: number): Promise<void> {
   await withWateringLock(async () => {
-    await pool.execute(`UPDATE control_commands SET outcome = 'cancelled' WHERE type = 'start' AND outcome = 'queued'`);
+    await pool.execute(`UPDATE control_commands SET outcome = 'cancelled' WHERE type = 'start' AND outcome = 'queued' ${startScope}`);
     await recordCommand({ userId, type: "cancel_queue", outcome: "sent" });
   });
 }

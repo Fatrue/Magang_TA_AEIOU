@@ -41,13 +41,14 @@ export interface ActiveWatering {
 export interface QueueItem {
   id: string; // dibutuhkan agar satu perintah bisa dibatalkan tanpa menghentikan yang lain
   zone: number;
-  durationMin: number;
+  durationMin: number | null;
   source: WateringSource;
 }
 
 export interface SystemStatus {
   // Tersedia saat backend menggunakan telemetri JSON dari Main Controller.
   controller?: {
+    valveCount: number;
     firmware: string | null;
     loraOk: boolean | null;
     sensorFresh: boolean | null;

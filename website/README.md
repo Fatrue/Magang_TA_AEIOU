@@ -12,7 +12,9 @@ Di `Backend/.env`, atur `MQTT_PROFILE=controller-v2` dan `MQTT_URL=mqtts://<alam
 | `irigasi/brmp01/status` | Mode, katup aktif V01 atau V02, sisa durasi, antrean, tegangan baterai panel utama, dan kondisi sambungan LoRa. Firmware mengirim status setiap 30 detik dan saat katup berubah. |
 | `irigasi/brmp01/lwt` | Status koneksi Main Controller ke broker. Dashboard menunggu pesan langsung sebelum menampilkan Online. |
 
-Halaman Kontrol pada profil ini menampilkan aktivitas katup. Petugas menjalankan penyiraman manual melalui panel fisik. Backend menyimpan pembacaan sensor di tabel `sensor_readings` yang sudah ada. Saat controller melaporkan data LoRa kedaluwarsa, grafik mempertahankan waktu pembacaan terakhir.
+Beranda dan halaman Kontrol selalu menampilkan V01–V13. Atur `CONTROLLER_VALVE_COUNT` sesuai `NUM_VALVE` pada ESP (2 untuk firmware uji). Dalam mode Manual pada panel, petugas dapat memilih satu jalur dari website atau menjalankan Semua Jalur. Semua Jalur menyiram katup yang terpasang secara berurutan. Jalur tambahan dapat masuk antrean selama penyiraman berlangsung. Hentikan Semua menghentikan katup dan membatalkan antrean.
+
+Untuk kontrol web, akun MQTT backend juga memerlukan akses tulis ke `irigasi/brmp01/cmd` dan akses baca ke `irigasi/brmp01/ack`. Backend menunggu konfirmasi dari ESP untuk perintah penyiraman. Pembacaan sensor dan antrean menggunakan tabel yang sudah ada.
 
 ## Kontrol penyiraman dengan profil `legacy`
 

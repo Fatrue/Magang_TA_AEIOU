@@ -4,6 +4,7 @@ import { beforeEach, mock, test } from 'node:test';
 const commands = [];
 const published = [];
 let activeZone;
+mock.module('../dist/env.js', { exports: { env: { MQTT_PROFILE: 'legacy' } } });
 
 function busyRows(sql) {
   if (sql.includes('FROM watering_events')) return activeZone ? [{ id: activeZone }] : [];

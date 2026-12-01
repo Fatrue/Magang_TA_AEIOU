@@ -13,11 +13,8 @@ export function HomePage() {
   const activeOnCard = online ? active : null;
   const watering = activeOnCard !== null;
   const age = minutesAgo(sensors.receivedAt);
-  const hasReading = Date.parse(sensors.receivedAt) > 0;
-  const queuedZones = status.controller?.queue ?? status.queue.map(q => q.zone);
-  const zones = status.controller ? ZONES.slice(0, 2) : ZONES;
   const heroLabel = online ? "SISTEM ONLINE" : "SISTEM OFFLINE";
-  const heroTitle = online && status.controller?.emergencyStop ? "Henti darurat" : activeOnCard ? zoneLabel(activeOnCard.zone) : online ? "Siap" : "Offline";
+  const heroTitle = activeOnCard ? zoneLabel(activeOnCard.zone) : online ? "Siap" : "Offline";
   const heroDetail = activeOnCard
     ? `${formatRemaining(remainingSec)} tersisa`
     : online ? "Tidak ada penyiraman aktif" : "Controller tidak terhubung";
@@ -31,7 +28,7 @@ export function HomePage() {
   return (
     <main className="page">
       {status.lastError && <div className="banner bad">Gangguan: {status.lastError}</div>}
-      {sensorStale && <div className="banner warn">Menunggu pembacaan terbaru dari sensor.</div>}
+      {sensorStale && <div className="banner warn">Menunggu data terbaru.</div>}
 
       <div className={`hero-card ${online ? "" : "is-offline"}`}>
         <div className="hero-topline"><span><i /> {heroLabel}</span><Icon name="shield" size={20} /></div>
@@ -48,12 +45,12 @@ export function HomePage() {
       </div>
 
       <div className="status-strip">
-        <span>Mode <strong>{status.controller && !status.controller.firmware ? "—" : modeLabel(status.mode)}</strong></span>
-        <span>Antrean <strong>{online ? queuedZones.length : "—"}</strong></span>
+        <span>Mode <strong>{modeLabel(status.mode)}</strong></span>
+        <span>Antrean <strong>{status.queue.length}</strong></span>
       </div>
 
       <section>
-        <div className="section-heading"><div><span className="section-kicker">Kondisi kebun</span><h2>Ringkasan Sensor</h2></div><span className="updated">{hasReading ? age < 1 ? "Paket diterima baru saja" : `Paket diterima ${age} menit lalu` : "Belum ada data"}</span></div>
+        <div className="section-heading"><div><span className="section-kicker">Kondisi kebun</span><h2>Ringkasan Sensor</h2></div><span className="updated">{Date.parse(sensors.receivedAt) <= 0 ? "Belum ada data" : age < 1 ? "Diperbarui baru saja" : `Diperbarui ${age} menit lalu`}</span></div>
         <div className="sensor-grid">
           {sensorCards.map((sensor) => (
             // Saat data basi, angka DIGANTI "—". Banner saja tidak cukup: operator melihat kartu, bukan banner,
@@ -71,19 +68,20 @@ export function HomePage() {
       </section>
 
       <section>
-        <div className="section-heading"><div><span className="section-kicker">{zones.length === 2 ? "Pengujian 2 jalur" : "Kapasitas 13 jalur"}</span><h2>Status Zona</h2></div><div className="legend"><i className="active" /> Aktif <i className="waiting" /> Menunggu</div></div>
+        <div className="section-heading"><div><span className="section-kicker">13 jalur</span><h2>Status Zona</h2></div><div className="legend"><i className="active" /> Aktif <i className="waiting" /> Menunggu</div></div>
         <div className="zone-card">
           <div className="zone-grid">
-            {zones.map((n) => {
-              const st = activeOnCard?.zone === n ? "active" : online && queuedZones.includes(n) ? "waiting" : "idle";
-              return <div className={`zone-tile ${st}`} key={n}><span>{zoneLabel(n)}</span><small>{!online ? "—" : st === "active" ? "Aktif" : st === "waiting" ? "Menunggu" : status.controller ? "Tidak aktif" : "Siap"}</small></div>;
+            {ZONES.map((n) => {
+              const st = active?.zone === n ? "active" : status.queue.some((q) => q.zone === n) ? "waiting" : "idle";
+              const idleLabel = status.controller && n > status.controller.valveCount ? "Belum terpasang" : online ? "Siap" : "—";
+              return <div className={`zone-tile ${st}`} key={n}><span>{zoneLabel(n)}</span><small>{st === "active" ? "Aktif" : st === "waiting" ? "Menunggu" : idleLabel}</small></div>;
             })}
           </div>
           <div className="zone-note"><Icon name="shield" size={17} /> Satu zona beroperasi dalam satu waktu untuk menjaga tekanan air.</div>
         </div>
       </section>
 
-      <Button className="primary-button home-action" onClick={() => navigate("/kontrol")}><Icon name="control" /> {status.controller ? "Status Penyiraman" : "Kontrol Penyiraman"} <Icon name="chevron" size={20} /></Button>
+      <Button className="primary-button home-action" onClick={() => navigate("/kontrol")}><Icon name="control" /> Kontrol Penyiraman <Icon name="chevron" size={20} /></Button>
     </main>
   );
 }

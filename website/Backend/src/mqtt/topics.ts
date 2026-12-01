@@ -37,9 +37,12 @@ export const OUT = {
 } as const;
 
 export const CONTROLLER = {
+  ack: "irigasi/brmp01/ack",
   sensor: "irigasi/brmp01/sensor",
   status: "irigasi/brmp01/status",
   lwt: "irigasi/brmp01/lwt",
 } as const;
+
+export const CONTROLLER_CMD = "irigasi/brmp01/cmd";
 
 export const SUBSCRIPTIONS = Object.values(env.MQTT_PROFILE === "controller-v2" ? CONTROLLER : IN);

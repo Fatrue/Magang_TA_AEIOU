@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 let device = { online: true, mode: 'auto' };
 const publishedModes = [];
 const recorded = [];
+mock.module('../dist/env.js', { exports: { env: { MQTT_PROFILE: 'legacy' } } });
 
 mock.module('../dist/db.js', {
   exports: {

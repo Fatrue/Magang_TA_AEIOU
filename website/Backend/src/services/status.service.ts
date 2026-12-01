@@ -2,12 +2,26 @@ import type { RowDataPacket } from "mysql2";
 import { pool } from "../db.js";
 import { env } from "../env.js";
 import { controllerStatus } from "../mqtt/controller-telemetry.js";
+import { startScope } from "./command-profile.js";
 import { commandDurationSecSql } from "../lib/command-duration.js";
 import type { ActiveWatering, QueueItem, SystemMode, SystemStatus, WateringSource } from "../contract.js";
 import { num, toHhMm, toIso } from "../lib/time.js";
 
 export async function getSystemStatus(): Promise<SystemStatus> {
-  if (env.MQTT_PROFILE === "controller-v2") return controllerStatus();
+  if (env.MQTT_PROFILE === "controller-v2") {
+    const status = controllerStatus();
+    const webQueue = await readQueue(true);
+    const physicalQueue: QueueItem[] = (status.controller?.queue ?? []).map(zone => ({
+      id: `panel-${zone}`, zone, durationMin: null, source: status.mode === "manual" ? "manual" : "auto",
+    }));
+    // Saat controller mengakui perintah, satu jalur dapat muncul di kedua daftar.
+    const awaiting = webQueue.find(item => item.outcome === "sent");
+    status.queue = [
+      ...physicalQueue.filter(item => item.zone !== awaiting?.zone),
+      ...webQueue.filter(item => !(item.outcome === "sent" && item.zone === status.active?.zone)),
+    ];
+    return status;
+  }
   const [statusRows] = await pool.execute<RowDataPacket[]>(
     `SELECT online, mode, next_schedule, uptime_sec, wifi_rssi, last_error
        FROM system_status WHERE id = 1`,
@@ -32,20 +46,7 @@ export async function getSystemStatus(): Promise<SystemStatus> {
       }
     : null;
 
-  // Antrean bukan tabel tersendiri: ia diturunkan dari perintah yang
-  // sudah diterima tetapi belum dijalankan perangkat.
-  const [queueRows] = await pool.execute<RowDataPacket[]>(
-    `SELECT queue_id, zone_id, ${commandDurationSecSql} AS duration_sec, user_id
-       FROM control_commands
-      WHERE type = 'start' AND outcome = 'queued'
-      ORDER BY created_at, id`,
-  );
-  const queue: QueueItem[] = queueRows.map((r) => ({
-    id: String(r.queue_id),
-    zone: Number(r.zone_id),
-    durationMin: Number(r.duration_sec) / 60,
-    source: (r.user_id === null ? "auto" : "manual") as WateringSource,
-  }));
+  const queue = await readQueue(false);
 
   return {
     online: Boolean(s?.online),
@@ -58,6 +59,18 @@ export async function getSystemStatus(): Promise<SystemStatus> {
     wifiRssi: num(s?.wifi_rssi),
     lastError: (s?.last_error as string | null) ?? null,
   };
+}
+
+async function readQueue(includeSent: boolean) {
+  const states = includeSent ? "('queued','sent')" : "('queued')";
+  const [rows] = await pool.execute<RowDataPacket[]>(
+    `SELECT queue_id, zone_id, ${commandDurationSecSql} AS duration_sec, user_id, outcome
+       FROM control_commands WHERE type = 'start' AND outcome IN ${states} ${startScope} ORDER BY created_at, id`,
+  );
+  return rows.map(r => ({
+    id: String(r.queue_id), zone: Number(r.zone_id), durationMin: Number(r.duration_sec) / 60,
+    source: (r.user_id === null ? "auto" : "manual") as WateringSource, outcome: String(r.outcome),
+  }));
 }
 
 /** Dipanggil hanya dari jalur MQTT. REST tidak boleh mengubah tabel ini. */

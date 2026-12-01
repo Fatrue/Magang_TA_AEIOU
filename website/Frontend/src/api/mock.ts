@@ -11,7 +11,8 @@ const emit = () => listeners.forEach((fn) => fn());
 
 let mode: ControlMode = "auto";
 let active: ActiveWatering | null = null;
-let queue: QueueItem[] = [];
+type MockQueueItem = QueueItem & { durationMin: number };
+let queue: MockQueueItem[] = [];
 const history: HistoryEntry[] = [];
 let nextId = 1;
 let nextQueueId = 1;
@@ -109,7 +110,7 @@ export const mockApi: IrrigationApi = {
     }
     if (zone !== undefined && !ZONES.includes(zone)) throw new Error("Jalur penyiraman tidak valid.");
     const targets = zone === undefined ? ZONES : [zone];
-    queue.push(...targets.map((target): QueueItem => ({ id: `q${nextQueueId++}`, zone: target, durationMin, source: "manual" })));
+    queue.push(...targets.map((target): MockQueueItem => ({ id: `q${nextQueueId++}`, zone: target, durationMin, source: "manual" })));
     if (!active) {
       const first = queue.shift()!;
       begin(first.zone, first.durationMin, first.source);

@@ -31,9 +31,11 @@ export function ControlPage() {
   const addToQueue = cycleBusy && !allZones;
   const startDisabled = locked || busy || (cycleBusy && allZones);
   const selectedLabel = selectedZone === "all" ? "Semua jalur" : zoneLabel(selectedZone);
-  const totalDuration = durationLabel((allZones ? ZONES.length : 1) * durationSec);
+  const valveCount = status.controller?.valveCount ?? ZONES.length;
+  const lastValve = zoneLabel(valveCount);
+  const totalDuration = durationLabel((allZones ? valveCount : 1) * durationSec);
   const startDescription = allZones
-    ? `V01–V13 akan disiram bergantian selama ${durationLabel(durationSec)} per jalur. Perkiraan selesai: ${totalDuration}.`
+    ? `V01–${lastValve} akan disiram bergantian selama ${durationLabel(durationSec)} per jalur. Perkiraan selesai: ${totalDuration}.`
     : addToQueue
       ? `Jalur ${selectedLabel} akan masuk antrean dengan durasi ${durationLabel(durationSec)}.`
       : `Jalur ${selectedLabel} akan disiram selama ${durationLabel(durationSec)}.`;
@@ -51,20 +53,6 @@ export function ControlPage() {
       setConfirm(null);
     }
   };
-
-  if (status.controller) {
-    const { queue, emergencyStop } = status.controller;
-    return (
-      <main className="page control-page">
-        <div className="page-title"><h2>Penyiraman</h2><p>Pengoperasian manual untuk firmware ini tersedia melalui tombol pada panel utama.</p></div>
-        <section className="card">
-          <div className="row"><span>Jalur aktif</span><strong>{!status.online ? "Offline" : active ? zoneLabel(active.zone) : emergencyStop ? "Dihentikan" : "Tidak ada"}</strong></div>
-          {active && <div className="row"><span>Sisa penyiraman</span><strong>{formatRemaining(remainingSec)}</strong></div>}
-          <div className="row"><span>Antrean perangkat</span><strong>{queue.length ? queue.map(zoneLabel).join(", ") : "—"}</strong></div>
-        </section>
-      </main>
-    );
-  }
 
   return (
     <main className="page control-page">
@@ -85,7 +73,7 @@ export function ControlPage() {
 
       <div className="manual-panel">
         <section>
-          <div className="step-heading"><div><h3>Pilih Jalur</h3><p>Opsi Semua Jalur menyiram V01 sampai V13 secara bergiliran.</p></div></div>
+          <div className="step-heading"><div><h3>Pilih Jalur</h3><p>Opsi Semua Jalur menyiram jalur yang terpasang secara bergiliran.</p></div></div>
           <div className="control-zone-grid" role="group" aria-label="Jalur penyiraman">
             <Button className={allZones ? "selected" : ""} aria-pressed={allZones} onClick={() => setSelectedZone("all")}>
               Semua Jalur
@@ -135,7 +123,7 @@ export function ControlPage() {
           <ul>
             {status.queue.map((q) => (
               <li key={q.id}>
-                <span>{zoneLabel(q.zone)} · {durationLabel(q.durationMin * 60)} · {q.source === "auto" ? "Otomatis" : "Manual"}</span>
+                <span>{zoneLabel(q.zone)} · {q.durationMin !== null && `${durationLabel(q.durationMin * 60)} · `}{q.source === "auto" ? "Otomatis" : "Manual"}</span>
               </li>
             ))}
           </ul>

@@ -14,7 +14,7 @@ const sensorPacket = z.object({
   air_temp: temperature, air_hum: percentage,
   rssi: z.number(), batt_v: z.number().nonnegative(),
 });
-const valve = z.number().int().min(1).max(2);
+const valve = z.number().int().min(1).max(13);
 const statusPacket = z.object({
   ts: clock, online: z.boolean(), mode: z.enum(["auto", "manual"]),
   emergency_stop: z.boolean(), active_valve: z.union([z.literal(0), valve]),
@@ -25,6 +25,7 @@ const statusPacket = z.object({
 
 type Info = NonNullable<SystemStatus["controller"]>;
 const emptyInfo = (): Info => ({
+  valveCount: env.CONTROLLER_VALVE_COUNT,
   firmware: null, loraOk: null, sensorFresh: null,
   loraRssi: null, emergencyStop: null, queue: [],
 });
@@ -97,6 +98,7 @@ export async function receiveControllerPacket(
     mode = packet.mode;
     battery = packet.batt_v;
     info = {
+      valveCount: env.CONTROLLER_VALVE_COUNT,
       firmware: packet.fw, loraOk: packet.lora_ok, sensorFresh: packet.sensor_fresh,
       loraRssi: info.loraRssi, emergencyStop: packet.emergency_stop, queue: packet.queue,
     };

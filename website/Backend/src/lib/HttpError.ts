@@ -10,3 +10,7 @@ export const unauthorized = (m = "Sesi berakhir. Silakan masuk lagi.") => new Ht
 export const forbidden = (m = "Akun Anda tidak berhak melakukan ini.") => new HttpError(403, m);
 export const notFound = (m: string) => new HttpError(404, m);
 export const conflict = (m: string) => new HttpError(409, m);
+
+export class ControllerRefused extends HttpError {
+  constructor(message: string) { super(409, message); }
+}

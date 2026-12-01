@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
 import { after, mock, test } from 'node:test';
 
@@ -17,31 +18,49 @@ db.exec(`
   CREATE TABLE watering_events (id INTEGER PRIMARY KEY, zone_id, command_id,
     source, queue_id, started_at, ended_at, planned_sec, actual_sec, result);
   CREATE TABLE control_commands (id INTEGER PRIMARY KEY, type, outcome,
-    duration_min, zone_id, queue_id, user_id, payload, created_at);
+    duration_min, zone_id, queue_id, user_id, payload, created_at, mode, reject_reason);
 `);
 db.function('JSON_UNQUOTE', value => value);
 db.function('NOW', { varargs: true }, () => new Date().toISOString());
 db.function('UTC_TIMESTAMP', { varargs: true }, () => new Date().toISOString());
 
-mock.module('../dist/db.js', { exports: { pool: {
+const pool = {
   async execute(sql, parameters = []) {
-    const statement = db.prepare(sql);
+    const statement = db.prepare(sql.replace(/ FOR UPDATE/g, '').replace(/TIMESTAMPDIFF\(SECOND, started_at, NOW\(3\)\)/g, '0'));
     const values = parameters.map(v => v instanceof Date ? v.toISOString() : v);
     return [/^\s*SELECT/i.test(sql) ? statement.all(...values) : statement.run(...values)];
   },
-} } });
+  async getConnection() {
+    return { execute: this.execute, beginTransaction: () => db.exec('BEGIN'),
+      commit: () => db.exec('COMMIT'), rollback: () => db.exec('ROLLBACK'), release() {} };
+  },
+};
+mock.module('../dist/db.js', { exports: { pool } });
 mock.module('../dist/env.js', { exports: { env: {
-  NODE_ENV: 'test', MQTT_PROFILE: 'controller-v2', SENSOR_WRITE_MS: 1, OFFLINE_AFTER_MS: 120_000,
+  NODE_ENV: 'test', MQTT_PROFILE: 'controller-v2', CONTROLLER_VALVE_COUNT: 2, SENSOR_WRITE_MS: 1, OFFLINE_AFTER_MS: 120_000,
 } } });
 const sensorNotice = mock.fn();
 const statusNotice = mock.fn();
 mock.module('../dist/realtime/socket.js', { exports: {
   broadcastSensors: sensorNotice, broadcastStatus: statusNotice,
 } });
-const dispatch = mock.fn(async () => assert.fail('Telemetri tidak boleh mengirim perintah penyiraman'));
-mock.module('../dist/services/watering.service.js', { exports: {
-  dispatchNextQueued: dispatch, withWateringLock: run => run(), wasStopRequested: () => false,
-} });
+const client = new EventEmitter();
+const sentCommands = [];
+client.connected = true;
+let rejectNext = false;
+client.publish = (topic, text, options, callback) => {
+  assert.equal(topic, 'irigasi/brmp01/cmd');
+  assert.equal(options.retain, false);
+  const cmd = JSON.parse(text);
+  sentCommands.push(cmd);
+  callback(null);
+  client.emit('message', 'irigasi/brmp01/ack', Buffer.from(JSON.stringify({
+    id: cmd.id, result: rejectNext ? 'rejected' : 'accepted', reason: 'invalid_args',
+  })), { retain: false });
+  rejectNext = false;
+};
+mock.module('../dist/mqtt/client.js', { exports: { getMqtt: () => client, publish: () => assert.fail('topik lama') } });
+const { startWatering, stopWatering } = await import('../dist/services/watering.service.js');
 const { handleMessage } = await import('../dist/mqtt/inbound.js');
 const { getLatestSensors } = await import('../dist/services/sensors.service.js');
 const { getSystemStatus } = await import('../dist/services/status.service.js');
@@ -107,5 +126,25 @@ test('status aktif dan offline dilaporkan ke dashboard tanpa menggerakkan katup'
   await handleMessage(topic('status'), status({}), true);
   assert.equal((await getSystemStatus()).online, false);
   assert.ok(statusNotice.mock.callCount() > 0);
-  assert.equal(dispatch.mock.callCount(), 0);
+  assert.equal(sentCommands.length, 0);
+});
+
+test('Semua Jalur bergiliran, satu jalur boleh ditambahkan, Stop menghapus sisa antrean', async () => {
+  await handleMessage(topic('status'), status({}));
+  await startWatering(1, 0.5);
+  assert.deepEqual(sentCommands.map(c => [c.type, c.valve, c.sec]), [['MANUAL_VALVE', 1, 30]]);
+  await handleMessage(topic('status'), status({ active_valve: 1, valve_remaining_s: 29 }));
+  await startWatering(1, 2, 1);
+  assert.deepEqual((await getSystemStatus()).queue.map(q => q.zone), [2, 1]);
+  await handleMessage(topic('status'), status({}));
+  assert.equal(sentCommands[1].valve, 2);
+  await stopWatering(1);
+  assert.equal(sentCommands[2].type, 'STOP');
+  await handleMessage(topic('status'), status({}));
+  assert.deepEqual((await getSystemStatus()).queue, []);
+  assert.equal(sentCommands.length, 3);
+  await assert.rejects(startWatering(1, 1, 12), /V12/);
+  rejectNext = true;
+  await assert.rejects(startWatering(1, 1, 2), /menolak/);
+  assert.deepEqual((await getSystemStatus()).queue, []);
 });

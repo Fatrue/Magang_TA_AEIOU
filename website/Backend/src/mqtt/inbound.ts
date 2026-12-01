@@ -8,8 +8,9 @@ import { logError } from "../services/history.service.js";
 import { updateDeviceStatus } from "../services/status.service.js";
 import { dispatchNextQueued, wasStopRequested, withWateringLock } from "../services/watering.service.js";
 import { broadcastSensors, broadcastStatus } from "../realtime/socket.js";
-import { IN } from "./topics.js";
-import { controllerOffline, controllerTimedOut, receiveControllerPacket } from "./controller-telemetry.js";
+import { CONTROLLER, IN } from "./topics.js";
+import { controllerOffline, controllerStatus, controllerTimedOut, receiveControllerPacket } from "./controller-telemetry.js";
+import { startScope } from "../services/command-profile.js";
 
 // Nilai sensor datang satu per satu di topik masing-masing. Ditampung di
 // sini, lalu ditulis sebagai satu baris secara berkala. Menulis satu baris
@@ -75,7 +76,7 @@ async function flushSensors(): Promise<void> {
   );
 }
 
-async function openWatering(zone: number): Promise<void> {
+async function openWatering(zone: number, reportedSource: WateringSource = "auto", reportedSec = 0): Promise<void> {
   const [running] = await pool.execute<RowDataPacket[]>(
     `SELECT id, zone_id FROM watering_events WHERE result = 'berjalan' LIMIT 1`,
   );
@@ -86,13 +87,13 @@ async function openWatering(zone: number): Promise<void> {
   // Perintah terkait: yang paling awal mengantre untuk zona ini.
   const [cmds] = await pool.execute<RowDataPacket[]>(
     `SELECT id, queue_id, ${commandDurationSecSql} AS duration_sec, user_id FROM control_commands
-      WHERE type = 'start' AND zone_id = ? AND outcome = 'sent'
+      WHERE type = 'start' AND zone_id = ? AND outcome = 'sent' ${startScope}
       ORDER BY created_at, id LIMIT 1`,
     [zone],
   );
   const cmd = cmds[0];
-  const source: WateringSource = cmd && cmd.user_id !== null ? "manual" : "auto";
-  const plannedSec = cmd ? Number(cmd.duration_sec) : 0;
+  const source: WateringSource = cmd && cmd.user_id !== null ? "manual" : reportedSource;
+  const plannedSec = cmd ? Number(cmd.duration_sec) : reportedSec;
 
   await pool.execute(
     `INSERT INTO watering_events
@@ -116,12 +117,26 @@ async function closeWatering(): Promise<void> {
     [result],
   );
   await pool.execute(
-    `UPDATE control_commands SET outcome = 'done' WHERE outcome = 'running'`,
+    `UPDATE control_commands SET outcome = 'done' WHERE outcome = 'running' ${startScope}`,
   );
 }
 
 export async function handleMessage(topic: string, payload: string, retained = false): Promise<void> {
   if (env.MQTT_PROFILE === "controller-v2") {
+    if (topic === CONTROLLER.status && !retained) {
+      await withWateringLock(async () => {
+        if (!await receiveControllerPacket(topic, payload.trim(), false)) return;
+        const state = controllerStatus();
+        if (state.online && state.active) {
+          await openWatering(state.active.zone, state.active.source, state.active.durationSec);
+        } else if (state.online) {
+          await closeWatering();
+          if (!state.controller?.queue.length && state.mode === "manual") await dispatchNextQueued();
+        }
+        broadcastStatus();
+      });
+      return;
+    }
     const update = await receiveControllerPacket(topic, payload.trim(), retained);
     if (update === "sensor") broadcastSensors();
     if (update) broadcastStatus();

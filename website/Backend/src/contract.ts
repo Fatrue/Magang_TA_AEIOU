@@ -43,12 +43,13 @@ export interface ActiveWatering {
 export interface QueueItem {
   id: string;
   zone: number;
-  durationMin: number;
+  durationMin: number | null;
   source: WateringSource;
 }
 
 export interface SystemStatus {
   controller?: {
+    valveCount: number;
     firmware: string | null;
     loraOk: boolean | null;
     sensorFresh: boolean | null;

@@ -11,12 +11,6 @@ import { broadcastStatus } from "../realtime/socket.js";
 
 export const writeRouter = Router();
 writeRouter.use(requireAuth, requireAdmin);
-writeRouter.use((_req, _res, next) => {
-  if (env.MQTT_PROFILE === "controller-v2") {
-    throw conflict("Koneksi Main Controller ini digunakan untuk membaca telemetri.");
-  }
-  next();
-});
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -33,6 +27,7 @@ const wateringSchema = z.object({
 const modeSchema = z.object({ mode: z.enum(["auto", "manual"]) });
 
 writeRouter.put("/schedule", async (req, res) => {
+  if (env.MQTT_PROFILE === "controller-v2") throw conflict("Firmware ini menjalankan jadwal pada panel.");
   const parsed = scheduleSchema.safeParse(req.body);
   if (!parsed.success) {
     throw badRequest(parsed.error.issues[0]?.message ?? "Jadwal tidak sah.");
